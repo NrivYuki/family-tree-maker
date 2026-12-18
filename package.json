@@ -1,0 +1,14 @@
+{
+  "name": "family-tree-maker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "家系図を作成し、続柄と親等を付けて Excel に書き出すブラウザツール",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/kinship.test.js tests/layout.test.js tests/xlsx.test.js",
+    "sample": "node tools/write-sample.js"
+  }
+}

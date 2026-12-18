@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家系図作成ツール</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="toolbar">
+  <h1>家系図作成ツール</h1>
+  <div class="group">
+    <button id="btn-new" type="button">新規作成</button>
+    <button id="btn-sample" type="button">サンプルを開く</button>
+    <label class="file-btn">ファイルを開く<input id="file-open" type="file" accept=".json,.xlsx"></label>
+    <button id="btn-save" type="button">データを保存 (JSON)</button>
+    <button id="btn-xlsx" type="button" class="primary">Excel に書き出す</button>
+  </div>
+  <div class="group">
+    <label>表示
+      <select id="opt-label">
+        <option value="term">続柄のみ</option>
+        <option value="both">続柄と名前</option>
+        <option value="name">名前のみ</option>
+      </select>
+    </label>
+    <label><input id="opt-oldest-right" type="checkbox" checked> 年長者を右に並べる</label>
+    <label>表示倍率 <input id="opt-zoom" type="range" min="40" max="160" value="100"></label>
+  </div>
+</header>
+<main>
+  <aside class="side">
+    <section id="editor" class="panel"></section>
+    <section class="panel">
+      <h2>人物一覧</h2>
+      <ul id="person-list" class="person-list"></ul>
+    </section>
+  </aside>
+  <section class="canvas-wrap">
+    <div id="message" class="message" hidden></div>
+    <div id="canvas" class="canvas"></div>
+  </section>
+</main>
+<dialog id="ask" class="ask">
+  <p id="ask-text"></p>
+  <div class="ask-buttons"><button type="button" id="ask-no">キャンセル</button> <button type="button" id="ask-yes" class="primary">OK</button></div>
+</dialog>
+<script src="js/kinship.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/save.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
