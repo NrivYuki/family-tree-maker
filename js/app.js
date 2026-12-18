@@ -140,10 +140,26 @@
     return e;
   }
 
+  // 枠を囲む範囲だけを表示する SVG を作る(線は枠どうしを結ぶため、この範囲に収まる)
+  function svgFor(boxes, zoom) {
+    if (!boxes.length) return el('svg', { width: 0, height: 0 });
+    const x0 = Math.min(...boxes.map(b => b.col)), x1 = Math.max(...boxes.map(b => b.col + b.w));
+    const y0 = Math.min(...boxes.map(b => b.row)), y1 = Math.max(...boxes.map(b => b.row + b.h));
+    const pad = 3; // 端の線が切れないための余白(px)
+    const W = (x1 - x0) * CELL_W + pad * 2, H = (y1 - y0) * CELL_H + pad * 2;
+    return el('svg', {
+      width: W * zoom, height: H * zoom,
+      viewBox: `${x0 * CELL_W - pad} ${y0 * CELL_H - pad} ${W} ${H}`,
+    });
+  }
+
+  // 凡例は左上、家系図は中央に表示するため、別々の SVG に描く
   function renderCanvas() {
     const zoom = Number($('opt-zoom').value) / 100;
-    const W = model.cols * CELL_W, H = model.rows * CELL_H;
-    const svg = el('svg', { width: W * zoom, height: H * zoom, viewBox: `0 0 ${W} ${H}` });
+    const legend = svgFor(model.boxes.filter(b => b.legend), zoom);
+    legend.setAttribute('class', 'legend');
+    const svg = svgFor(model.boxes.filter(b => !b.legend), zoom);
+    svg.setAttribute('class', 'tree');
     const lines = el('g', { stroke: '#000', 'stroke-width': 3, 'stroke-linecap': 'square' }, svg);
     // 連続するセルの線は 1 本にまとめて描く(セルごとに描くと、縮小時に破線のように見える)
     const runs = (set, along) => {
@@ -171,7 +187,7 @@
       }
     }
     for (const b of model.boxes) {
-      const g = el('g', { class: 'box' + (b.id && b.id === selected ? ' selected' : '') }, svg);
+      const g = el('g', { class: 'box' + (b.id && b.id === selected ? ' selected' : ''), 'data-id': b.id || '' }, b.legend ? legend : svg);
       const x = b.col * CELL_W, y = b.row * CELL_H, w = b.w * CELL_W, h = b.h * CELL_H;
       el('rect', {
         class: 'frame', x, y, width: w, height: h, fill: '#' + b.fill, stroke: '#000',
@@ -197,8 +213,13 @@
         g.addEventListener('click', () => { selected = b.id; render(); });
       }
     }
-    const canvas = $('canvas');
-    canvas.replaceChildren(svg);
+    $('canvas').replaceChildren(legend, svg);
+  }
+
+  // 家系図が画面に収まらない場合に、本人が中央に来るようにスクロールする
+  function scrollToSelf() {
+    const box = [...document.querySelectorAll('#canvas .box')].find(g => g.dataset.id === data.selfId);
+    if (box) box.querySelector('.frame').scrollIntoView({ block: 'center', inline: 'center' });
   }
 
   function renderList() {
@@ -392,6 +413,7 @@
       if (!d || !Array.isArray(d.persons)) throw new Error('家系図のデータではありません');
       data = normalize(d);
       commit(data.selfId);
+      scrollToSelf();
       message(`「${f.name}」を開きました。`);
     } catch (e) {
       message('ファイルを開けませんでした: ' + e.message, true);
@@ -401,15 +423,18 @@
     if (!await ask('編集中の家系図を破棄して、新規作成しますか?')) return;
     data = blank();
     commit(data.selfId);
+    scrollToSelf();
   });
   $('btn-sample').addEventListener('click', async () => {
     if (data.persons.length > 1 && !await ask('編集中の家系図を破棄して、サンプルを開きますか?')) return;
     data = normalize(FamilySample.sample());
     commit(data.selfId);
+    scrollToSelf();
   });
   $('opt-label').addEventListener('change', e => { data.settings.label = e.target.value; commit(); });
   $('opt-oldest-right').addEventListener('change', e => { data.settings.oldestRight = e.target.checked; commit(); });
   $('opt-zoom').addEventListener('input', renderCanvas);
 
   render();
+  scrollToSelf();
 })();

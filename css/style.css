@@ -41,9 +41,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .person-list li.selected { background: #e2efe7; }
 .swatch { width: 12px; height: 12px; border: 1px solid #888; flex: none; }
 .person-list .t { width: 84px; flex: none; color: #444; }
-.canvas-wrap { flex: 1; overflow: auto; position: relative; background: #fff; }
-.canvas { padding: 12px; }
-.canvas svg { display: block; }
+.canvas-wrap { flex: 1; min-width: 0; overflow: auto; position: relative; background: #fff; display: flex; flex-direction: column; }
+.canvas { flex: 1 0 auto; width: max-content; min-width: 100%; padding: 24px; display: flex; flex-direction: column; gap: 24px; }
+.canvas svg { display: block; flex: none; }
+.canvas .tree { margin: auto; }
 .canvas .box { cursor: pointer; }
 .canvas .box.selected rect.frame { stroke: #d33; stroke-width: 3; }
 .message {
