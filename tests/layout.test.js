@@ -5,6 +5,23 @@ const assert = require('node:assert');
 const L = require('../js/layout.js');
 const { sample } = require('../js/sample.js');
 
+// 本人から gens 世代前までの全員の父母を登録したデータ。id は本人 's'、父は末尾に f、母は末尾に m
+function pedigree(gens) {
+  const d = { persons: [{ id: 's', name: '', sex: 'M', birth: '' }], unions: [], selfId: 's' };
+  let row = ['s'];
+  for (let g = 0; g < gens; g++) {
+    const next = [];
+    for (const c of row) {
+      d.persons.push({ id: c + 'f', name: '', sex: 'M', birth: '' }, { id: c + 'm', name: '', sex: 'F', birth: '' });
+      d.unions.push({ id: 'u' + c, partners: [c + 'f', c + 'm'], children: [c] });
+      next.push(c + 'f', c + 'm');
+    }
+    row = next;
+  }
+  return d;
+}
+const idsOf = m => m.boxes.filter(b => b.id).map(b => b.id).sort();
+
 const data = sample();
 for (const oldestRight of [true, false]) {
   const name = oldestRight ? '年長者が右' : '年長者が左';
@@ -57,4 +74,43 @@ test('故人の枠は点線、色は親等で決まる', () => {
   const box = id => m.boxes.find(b => b.id === id);
   assert.deepStrictEqual([box('gf').dotted, box('gm').dotted], [true, false]);
   assert.deepStrictEqual(['self', 'fa', 'gf', 'r1'].map(id => box(id).fill), ['FFFFFF', 'EA9999', '9FC5E8', 'FFFFFF']);
+});
+
+for (const gens of [2, 3, 4]) {
+  test(`${gens} 世代前までの父母を全員登録しても、1 つの図に 1 回ずつ配置する`, () => {
+    const d = pedigree(gens);
+    const m = L.layout(d, { label: 'term', oldestRight: true });
+    assert.deepStrictEqual(idsOf(m), d.persons.map(p => p.id).sort());
+    const boxOf = new Map(m.boxes.filter(b => b.id).map(b => [b.id, b]));
+    const all = [...boxOf.values()];
+    for (const a of all) for (const b of all) {
+      if (a !== b && a.row === b.row) assert.ok(Math.abs(a.col - b.col) >= 4, `${a.id} と ${b.id} の間隔`);
+    }
+    for (const u of d.unions) {
+      const [f, mo, c] = [...u.partners, ...u.children].map(id => boxOf.get(id));
+      assert.strictEqual((f.col + mo.col) / 2, c.col, `${c.id} は父母の中央の真下`);
+      for (let k = f.col + 2; k < mo.col; k++) assert.ok(m.D.has(`${f.row},${k}`), '夫婦の線がつながる');
+    }
+  });
+}
+
+test('父母の兄弟姉妹と、配偶者の父母がいても、1 つの図に 1 回ずつ配置する', () => {
+  const d = pedigree(2);
+  for (const id of ['fb', 'mb', 'w', 'wf', 'wm']) d.persons.push({ id, name: '', sex: 'M', birth: '' });
+  d.unions.find(u => u.id === 'usf').children.push('fb');
+  d.unions.find(u => u.id === 'usm').children.push('mb');
+  d.unions.push({ id: 'uw', partners: ['s', 'w'], children: [] }, { id: 'uwp', partners: ['wf', 'wm'], children: ['w'] });
+  assert.deepStrictEqual(idsOf(L.layout(d, { label: 'term', oldestRight: true })), d.persons.map(p => p.id).sort());
+});
+
+test('父方・母方の表示では、もう一方の親の父母側を除き、続柄は変えない', () => {
+  const d = pedigree(3);
+  const full = L.layout(d, { label: 'term' });
+  for (const [side, cut] of [['father', 'sm'], ['mother', 'sf']]) {
+    const m = L.layout(d, { label: 'term', side });
+    const want = d.persons.map(p => p.id).filter(id => id === cut || !id.startsWith(cut));
+    assert.deepStrictEqual(idsOf(m), want.sort());
+    for (const id of want) assert.deepStrictEqual(m.info.get(id), full.info.get(id));
+  }
+  assert.strictEqual(L.hiddenBySide(d, 'both').size, 0);
 });

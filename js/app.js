@@ -14,7 +14,7 @@
       version: 1,
       persons: [{ id: 'p1', name: '', sex: 'M', birth: '', dead: false }],
       unions: [], selfId: 'p1',
-      settings: { label: 'term', oldestRight: true },
+      settings: { label: 'term', oldestRight: true, side: 'both' },
     };
   }
   function load() {
@@ -33,7 +33,7 @@
       children: (u.children || []).map(String).filter(x => ids.has(x)),
     })).filter(u => u.partners.length);
     if (!ids.has(d.selfId)) d.selfId = d.persons[0] ? d.persons[0].id : null;
-    d.settings = Object.assign({ label: 'term', oldestRight: true }, d.settings || {});
+    d.settings = Object.assign({ label: 'term', oldestRight: true, side: 'both' }, d.settings || {});
     return d;
   }
   function save() {
@@ -117,6 +117,8 @@
   function commit(nextSelected) {
     if (nextSelected !== undefined && nextSelected !== null) selected = nextSelected;
     if (!person(selected)) selected = data.selfId;
+    // 隠している家系に人物を追加した場合は、両家の表示に戻す
+    if (nextSelected && FamilyLayout.hiddenBySide(data, data.settings.side).has(selected)) data.settings.side = 'both';
     save();
     render();
   }
@@ -129,6 +131,7 @@
     renderList();
     renderEditor();
     $('opt-label').value = data.settings.label;
+    $('opt-side').value = data.settings.side;
     $('opt-oldest-right').checked = !!data.settings.oldestRight;
   }
 
@@ -432,6 +435,12 @@
     scrollToSelf();
   });
   $('opt-label').addEventListener('change', e => { data.settings.label = e.target.value; commit(); });
+  $('opt-side').addEventListener('change', e => {
+    data.settings.side = e.target.value;
+    if (FamilyLayout.hiddenBySide(data, data.settings.side).has(selected)) selected = data.selfId;
+    commit();
+    scrollToSelf();
+  });
   $('opt-oldest-right').addEventListener('change', e => { data.settings.oldestRight = e.target.checked; commit(); });
   $('opt-zoom').addEventListener('input', renderCanvas);
 
