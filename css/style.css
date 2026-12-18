@@ -21,6 +21,8 @@ button.primary { background: #2f6f4f; color: #fff; border-color: #2f6f4f; }
 button.primary:hover { background: #255a40; }
 button.danger { color: #a22; border-color: #d99; }
 .file-btn input { display: none; }
+.menu { display: contents; }
+.m-only, .backdrop { display: none; }
 main { flex: 1; display: flex; min-height: 0; }
 .side { width: 330px; overflow-y: auto; border-right: 1px solid #ddd; background: #fff; }
 .panel { padding: 12px 14px; border-bottom: 1px solid #eee; }
@@ -32,6 +34,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .term small { font-size: 12px; font-weight: normal; color: #666; margin-left: 6px; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .actions h3 { width: 100%; font-size: 13px; margin: 8px 0 0; color: #555; }
+.actions + .actions { margin-top: 6px; }
 .hint { font-size: 12px; color: #777; margin: 6px 0 0; }
 .person-list { list-style: none; margin: 0; padding: 0; }
 .person-list li {
@@ -41,6 +44,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .person-list li.selected { background: #e2efe7; }
 .swatch { width: 12px; height: 12px; border: 1px solid #888; flex: none; }
 .person-list .t { width: 84px; flex: none; color: #444; }
+.stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; }
 .canvas-wrap { flex: 1; min-width: 0; overflow: auto; position: relative; background: #fff; display: flex; flex-direction: column; }
 .canvas { flex: 1 0 auto; width: max-content; min-width: 100%; padding: 24px; display: flex; flex-direction: column; gap: 24px; }
 .canvas svg { display: block; flex: none; }
@@ -56,3 +60,79 @@ main { flex: 1; display: flex; min-height: 0; }
 .ask::backdrop { background: rgba(0, 0, 0, .3); }
 .ask p { margin: 0 0 16px; }
 .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* スマートフォン用の画面。条件は js/app.js の MOBILE と同じにする */
+@media (max-width: 767px), (max-height: 480px) and (pointer: coarse) {
+  body { height: 100dvh; overflow: hidden; font-size: 16px; }
+  button, .file-btn { min-height: 44px; padding: 8px 14px; touch-action: manipulation; }
+  select, .field input[type=text], #list-filter { min-height: 44px; font-size: 16px; } /* 16px 未満では、入力時に iPhone が画面を拡大する */
+  select { padding: 4px 6px; border: 1px solid #bbb; border-radius: 5px; background: #fafafa; }
+  button.m-only, input.m-only { display: block; }
+
+  .toolbar { flex-wrap: nowrap; gap: 8px; padding: 6px 10px; position: relative; z-index: 6; }
+  .toolbar h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #side-field { order: 1; white-space: nowrap; font-size: 14px; }
+  #btn-menu { order: 2; white-space: nowrap; }
+  .menu {
+    position: absolute; top: 100%; left: 0; right: 0; padding: 12px; background: #fff; border-bottom: 1px solid #ccc;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .2); max-height: calc(100dvh - 60px); overflow-y: auto;
+  }
+  body:not(.menu-open) .menu { display: none; }
+  .menu-open .menu { display: block; }
+  .toolbar .menu .group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .toolbar .menu .group + .group { margin-top: 12px; padding-top: 12px; border-top: 1px solid #eee; }
+  .menu .group > * { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; }
+  .toolbar .menu #view-options { grid-template-columns: 1fr; }
+  .menu .group > label:not(.file-btn) { justify-content: flex-start; text-align: left; gap: 8px; }
+  .menu input[type=checkbox] { width: 24px; height: 24px; flex: none; }
+  #zoom-field { display: none; }
+  .menu-open .backdrop { display: block; position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .3); }
+
+  main { flex-direction: column; }
+  .side { display: contents; }
+  .canvas { padding: 12px; gap: 12px; }
+  .canvas-wrap { touch-action: pan-x pan-y; }
+  .view-tools { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 12px; bottom: 12px; }
+  .view-tools button { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+
+  #editor { order: 1; flex: none; padding: 10px 14px; background: #fff; border-top: 1px solid #ccc; box-shadow: 0 -3px 10px rgba(0, 0, 0, .12); max-height: 60dvh; overflow-y: auto; }
+  #editor > h2 { display: none; }
+  #editor .term { display: flex; align-items: center; min-height: 28px; margin-bottom: 6px; }
+  #editor .term .name { display: block; margin-left: 12px; font-size: 16px; font-weight: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-tabs { display: flex; gap: 8px; }
+  .sheet-tabs button { flex: 1; }
+  .sheet-tabs button[aria-expanded=true] { background: #e2efe7; border-color: #2f6f4f; }
+  body:not([data-sheet=edit]) .edit-part, body:not([data-sheet=add]) .add-part { display: none; }
+  .add-part { display: grid; grid-template-columns: 1fr 1fr; }
+  .field { margin: 8px 0 0; }
+  .field input[type=checkbox] {
+    appearance: none; width: 56px; height: 32px; margin: 6px 0; border-radius: 16px; background: #bbb; position: relative;
+  }
+  .field input[type=checkbox]::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: left .15s;
+  }
+  .field input[type=checkbox]:checked { background: #2f6f4f; }
+  .field input[type=checkbox]:checked::after { left: 27px; }
+  .actions { gap: 8px; }
+  .actions h3 { display: none; }
+
+  #list-panel { display: none; }
+  .show-list #list-panel {
+    display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 8px;
+    position: fixed; inset: 0; z-index: 10; background: #fff; overflow-y: auto;
+  }
+  #list-panel h2 { flex: 1; margin: 0; }
+  #list-filter { width: 100%; padding: 4px 10px; border: 1px solid #bbb; border-radius: 4px; }
+  .person-list { width: 100%; }
+  .person-list li { min-height: 44px; border-bottom: 1px solid #eee; }
+  .person-list .t { width: 112px; }
+  .message { display: flex; align-items: center; gap: 8px; }
+  .message[hidden] { display: none; }
+}
+.message .close { margin-left: 12px; flex: none; white-space: nowrap; }
+/* 横向き。図の高さを確保するため、編集欄を右に置く */
+@media (max-height: 480px) and (pointer: coarse) and (min-width: 600px) {
+  main { flex-direction: row; }
+  #editor { width: 320px; max-height: none; border-top: 0; border-left: 1px solid #ccc; box-shadow: none; }
+  .view-tools { flex-direction: row; }
+}

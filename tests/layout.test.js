@@ -114,3 +114,33 @@ test('父方・母方の表示では、もう一方の親の父母側を除き�
   }
   assert.strictEqual(L.hiddenBySide(d, 'both').size, 0);
 });
+
+// 祖父母の子 5 人のうち、4 番目の母に子が 8 人いる家系。中央の子は、図の中央から大きく外れる
+function wideFamily() {
+  const d = { persons: [], unions: [], selfId: 'c5' };
+  const add = ids => { for (const id of ids) d.persons.push({ id, name: '', sex: 'M', birth: '' }); return ids; };
+  const kids = add(['k1', 'k2', 'k3', 'k4', 'k5']);
+  d.unions.push({ id: 'top', partners: add(['gf', 'gm']), children: kids });
+  d.unions.push({ id: 'u4', partners: ['k4', ...add(['h4'])], children: add(['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']) });
+  return d;
+}
+
+test('最上位の夫婦は、子の並びの左端と右端の中央に配置する', () => {
+  const kids = ['k1', 'k2', 'k3', 'k4', 'k5'];
+  const check = (m, couple, children) => {
+    const col = id => m.boxes.find(b => b.id === id).col;
+    const cols = children.map(col);
+    assert.strictEqual((col(couple[0]) + col(couple[1])) / 2, (Math.min(...cols) + Math.max(...cols)) / 2, String(couple));
+  };
+  for (const oldestRight of [true, false]) {
+    const d = wideFamily();
+    check(L.layout(d, { label: 'term', oldestRight }), ['gf', 'gm'], kids);
+    // 両家を並べる場合: k4 の配偶者にも父母と兄弟姉妹がいる
+    for (const id of ['hf', 'hm', 'h1', 'h2']) d.persons.push({ id, name: '', sex: 'M', birth: '' });
+    d.unions.push({ id: 'uh', partners: ['hf', 'hm'], children: ['h1', 'h2', 'h4'] });
+    const m = L.layout(d, { label: 'term', oldestRight });
+    assert.deepStrictEqual(idsOf(m), d.persons.map(p => p.id).sort());
+    check(m, ['gf', 'gm'], kids);
+    check(m, ['hf', 'hm'], ['h1', 'h2', 'h4']);
+  }
+});

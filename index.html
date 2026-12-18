@@ -9,44 +9,57 @@
 <body>
 <header class="toolbar">
   <h1>家系図作成ツール</h1>
-  <div class="group">
-    <button id="btn-new" type="button">新規作成</button>
-    <button id="btn-sample" type="button">サンプルを開く</button>
-    <label class="file-btn">ファイルを開く<input id="file-open" type="file" accept=".json,.xlsx"></label>
-    <button id="btn-save" type="button">データを保存 (JSON)</button>
-    <button id="btn-xlsx" type="button" class="primary">Excel に書き出す</button>
-  </div>
-  <div class="group">
-    <label>表示
-      <select id="opt-label">
-        <option value="term">続柄のみ</option>
-        <option value="both">続柄と名前</option>
-        <option value="name">名前のみ</option>
-      </select>
-    </label>
-    <label>家系
-      <select id="opt-side">
-        <option value="both">両家</option>
-        <option value="father">父方</option>
-        <option value="mother">母方</option>
-      </select>
-    </label>
-    <label><input id="opt-oldest-right" type="checkbox" checked> 年長者を右に並べる</label>
-    <label>表示倍率 <input id="opt-zoom" type="range" min="40" max="160" value="100"></label>
+  <button id="btn-menu" type="button" class="m-only" aria-expanded="false" aria-controls="menu">メニュー</button>
+  <div id="menu" class="menu">
+    <div class="group">
+      <button id="btn-list" type="button" class="m-only">人物一覧</button>
+      <button id="btn-new" type="button">新規作成</button>
+      <button id="btn-sample" type="button">サンプルを開く</button>
+      <label class="file-btn">ファイルを開く<input id="file-open" type="file" accept=".json,.xlsx"></label>
+      <button id="btn-save" type="button">データを保存 (JSON)</button>
+      <button id="btn-xlsx" type="button" class="primary">Excel に書き出す</button>
+    </div>
+    <div class="group" id="view-options">
+      <label>表示
+        <select id="opt-label">
+          <option value="term">続柄のみ</option>
+          <option value="both">続柄と名前</option>
+          <option value="name">名前のみ</option>
+        </select>
+      </label>
+      <label id="side-field">家系
+        <select id="opt-side">
+          <option value="both">両家</option>
+          <option value="father">父方</option>
+          <option value="mother">母方</option>
+        </select>
+      </label>
+      <label><input id="opt-oldest-right" type="checkbox" checked> 年長者を右に並べる</label>
+      <label id="zoom-field">表示倍率 <input id="opt-zoom" type="range" min="40" max="160" value="100"></label>
+    </div>
   </div>
 </header>
+<div id="backdrop" class="backdrop"></div>
 <main>
   <aside class="side">
     <section id="editor" class="panel"></section>
-    <section class="panel">
+    <section id="list-panel" class="panel">
       <h2>人物一覧</h2>
+      <button id="btn-list-close" type="button" class="m-only">閉じる</button>
+      <input id="list-filter" type="search" class="m-only" placeholder="名前・続柄で検索" aria-label="名前・続柄で検索">
       <ul id="person-list" class="person-list"></ul>
     </section>
   </aside>
-  <section class="canvas-wrap">
-    <div id="message" class="message" hidden></div>
-    <div id="canvas" class="canvas"></div>
-  </section>
+  <div class="stage">
+    <section id="canvas-wrap" class="canvas-wrap">
+      <div id="message" class="message" hidden></div>
+      <div id="canvas" class="canvas"></div>
+    </section>
+    <div class="view-tools m-only">
+      <button id="btn-fit" type="button">全体</button>
+      <button id="btn-self" type="button">本人</button>
+    </div>
+  </div>
 </main>
 <dialog id="ask" class="ask">
   <p id="ask-text"></p>

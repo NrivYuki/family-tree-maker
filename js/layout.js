@@ -124,15 +124,18 @@
     // 全体を 1 回配置する。配偶者の家系が重なった場合は { failed: 家系の最上位の人物 } を返す
     // gaps: 夫婦の間に加える間隔(スロット数)、apart: 独立した図にする家系、
     // tight: 配偶者の兄弟姉妹を、夫婦の子孫の右ではなく、重ならない範囲で配偶者の近くに置く
-    function build(gaps, apart, tight) {
+    // centerTop: 最上位の夫婦を、子の並びの左端と右端の中央に置く
+    function build(gaps, apart, tight, centerTop) {
       // 配偶者の枠は夫婦側で配置済みのため、配偶者の家系では幅だけを確保する
       const ghost = new Map(); // id → 確保する幅
       const visiting = new Set();
-      function measure(p) {
+      // top: 家系の最上位の人物か、最上位から一人っ子だけでつながる人物
+      function measure(p, top) {
         if (ghost.has(p)) return { width: ghost.get(p), row: [{ id: p, at: 0, ghost: true }], pi: 0, groups: [], rowOff: 0, kidsOff: 0 };
         if (visiting.has(p)) return { width: 1, row: [{ id: p, at: 0 }], pi: 0, groups: [], rowOff: 0, kidsOff: 0 };
         visiting.add(p);
         const own = ownUnions(p);
+        const onlyChild = own.reduce((n, u) => n + u.children.length, 0) === 1;
         const coupled = own.filter(u => u.partners.length > 1);
         const single = own.filter(u => u.partners.length === 1);
         const right = coupled[0], left = coupled[1], extra = coupled.slice(2);
@@ -149,7 +152,7 @@
 
         const groups = [];
         for (const u of [...(left ? [left] : []), ...single, ...(right ? [right] : []), ...extra]) {
-          const kids = displayOrder(u.children).map(c => ({ id: c, block: measure(c) }));
+          const kids = displayOrder(u.children).map(c => ({ id: c, block: measure(c, top && onlyChild) }));
           let drop;
           if (u.partners.length === 1) drop = { type: 'single', slot: pi };
           else {
@@ -172,7 +175,11 @@
           for (const { block: k } of g.kids) { anchors.push((cum + k.rowOff + k.pi) * SLOT + 1); cum += k.width; }
           const n = anchors.length;
           const target = n % 2 ? anchors[(n - 1) / 2] : (anchors[n / 2 - 1] + anchors[n / 2]) / 2;
-          const d = Math.round((dropRel - target) / SLOT * 2) / 2; // 子の並びの左端 - 親の並びの左端(スロット数)
+          // 最上位の夫婦は例外として、中央の子の真上ではなく、子の並びの左端と右端の中央に置く
+          // d: 子の並びの左端 - 親の並びの左端(スロット数)。ちょうど中央に置くため、最上位だけは 1 セル単位にする
+          const d = top && centerTop
+            ? Math.round(dropRel - (anchors[0] + anchors[n - 1]) / 2) / SLOT
+            : Math.round((dropRel - target) / SLOT * 2) / 2;
           const rowOff = Math.max(0, -d), kidsOff = Math.max(0, d);
           return { width: Math.max(rowOff + rowW, kidsOff + kidsW), row, pi, groups, rowOff, kidsOff };
         }
@@ -289,7 +296,7 @@
 
       let x = 0; // 次の独立した図の左端
       function placeApart(r) {
-        const block = measure(r);
+        const block = measure(r, true);
         place(block, x, r);
         x = Math.ceil(x + block.width) + 1;
       }
@@ -304,11 +311,12 @@
         const old = snapshot();
         for (const w of widths) {
           ghost.set(q, w);
-          const block = measure(r);
+          const block = measure(r, true);
           const x0 = xq - slotIn(block, q, 0);
-          place(block, x0, r);
           ghost.delete(q);
-          if (x0 >= 0 && !collides(old)) {
+          if (x0 < 0) continue;
+          place(block, x0, r);
+          if (!collides(old)) {
             x = Math.max(x, Math.ceil(x0 + block.width) + 1);
             return true;
           }
@@ -347,21 +355,25 @@
     }
 
     // 重ならなくなるまで夫婦の間隔を広げる。広げても重なる家系は、独立した図として右に配置する
-    function search(tight) {
+    function search(tight, centerTop) {
       const gaps = new Map(), apart = new Set();
       for (;;) {
-        const res = build(gaps, apart, tight);
+        const res = build(gaps, apart, tight, centerTop);
         if (!res.failed) return Object.assign(res, { apart: apart.size });
         const u = crossByRoot.get(res.failed).union;
-        const g = (gaps.get(u) || 0) + 1;
-        if (g <= data.persons.length) gaps.set(u, g);
-        else { apart.add(res.failed); gaps.clear(); }
+        const g = gaps.get(u) || 0;
+        // 間隔が広いほど大きく広げ、配置し直す回数を抑える
+        const wider = g + Math.max(1, Math.floor(g / 4));
+        if (wider <= data.persons.length) gaps.set(u, wider);
+        else { apart.add(res.failed); gaps.delete(u); }
       }
     }
-    let best = search(false);
-    if (best.apart) {
-      const t = search(true);
-      if (t.apart < best.apart) best = t;
+    // 独立した図が最も少ない配置を選ぶ。同じ数なら、先に試したものを使う
+    let best = null;
+    for (const [tight, centerTop] of [[false, true], [true, true], [false, false], [true, false]]) {
+      const res = search(tight, centerTop);
+      if (!best || res.apart < best.apart) best = res;
+      if (!best.apart) break;
     }
     const { boxes, H, V, D, maxCol, maxRow } = best;
 

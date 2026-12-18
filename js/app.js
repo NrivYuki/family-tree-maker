@@ -5,9 +5,14 @@
   // 画面上の 1 セルの大きさ(px)。Excel の列幅 3.43・行の高さ 20.25pt と同じ縦横比
   const CELL_W = 22, CELL_H = 20;
   const $ = id => document.getElementById(id);
+  // スマートフォン用の画面にする条件。css/style.css と同じにする
+  const MOBILE = matchMedia('(max-width: 767px), (max-height: 480px) and (pointer: coarse)');
+  const ZOOM_MIN = 0.1, ZOOM_MAX = 2.5;
 
   let data = load() || blank();
   let selected = data.selfId;
+  let zoom = 1;
+  let sheet = 'closed'; // スマートフォンでの編集欄の状態: 'closed' | 'edit' | 'add'
 
   function blank() {
     return {
@@ -124,9 +129,14 @@
   }
 
   // ---------- 描画 ----------
-  let model = null;
+  let model = null, modelKey = '';
+  // 配置を計算する。データが変わっていなければ、前の結果を使う
+  function updateModel() {
+    const key = JSON.stringify(data);
+    if (key !== modelKey) { model = FamilyLayout.layout(data, data.settings); modelKey = key; }
+  }
   function render() {
-    model = FamilyLayout.layout(data, data.settings);
+    updateModel();
     renderCanvas();
     renderList();
     renderEditor();
@@ -144,24 +154,23 @@
   }
 
   // 枠を囲む範囲だけを表示する SVG を作る(線は枠どうしを結ぶため、この範囲に収まる)
-  function svgFor(boxes, zoom) {
+  function svgFor(boxes) {
     if (!boxes.length) return el('svg', { width: 0, height: 0 });
     const x0 = Math.min(...boxes.map(b => b.col)), x1 = Math.max(...boxes.map(b => b.col + b.w));
     const y0 = Math.min(...boxes.map(b => b.row)), y1 = Math.max(...boxes.map(b => b.row + b.h));
     const pad = 3; // 端の線が切れないための余白(px)
     const W = (x1 - x0) * CELL_W + pad * 2, H = (y1 - y0) * CELL_H + pad * 2;
     return el('svg', {
-      width: W * zoom, height: H * zoom,
+      width: W * zoom, height: H * zoom, 'data-w': W, 'data-h': H,
       viewBox: `${x0 * CELL_W - pad} ${y0 * CELL_H - pad} ${W} ${H}`,
     });
   }
 
   // 凡例は左上、家系図は中央に表示するため、別々の SVG に描く
   function renderCanvas() {
-    const zoom = Number($('opt-zoom').value) / 100;
-    const legend = svgFor(model.boxes.filter(b => b.legend), zoom);
+    const legend = svgFor(model.boxes.filter(b => b.legend));
     legend.setAttribute('class', 'legend');
-    const svg = svgFor(model.boxes.filter(b => !b.legend), zoom);
+    const svg = svgFor(model.boxes.filter(b => !b.legend));
     svg.setAttribute('class', 'tree');
     const lines = el('g', { stroke: '#000', 'stroke-width': 3, 'stroke-linecap': 'square' }, svg);
     // 連続するセルの線は 1 本にまとめて描く(セルごとに描くと、縮小時に破線のように見える)
@@ -219,10 +228,36 @@
     $('canvas').replaceChildren(legend, svg);
   }
 
-  // 家系図が画面に収まらない場合に、本人が中央に来るようにスクロールする
-  function scrollToSelf() {
-    const box = [...document.querySelectorAll('#canvas .box')].find(g => g.dataset.id === data.selfId);
+  // 家系図が画面に収まらない場合に、指定した人物が中央に来るようにスクロールする
+  function scrollToPerson(id) {
+    const box = [...document.querySelectorAll('#canvas .box')].find(g => g.dataset.id === id);
     if (box) box.querySelector('.frame').scrollIntoView({ block: 'center', inline: 'center' });
+  }
+  const scrollToSelf = () => scrollToPerson(data.selfId);
+
+  // 画面上の点 (cx, cy) にある部分を動かさずに、表示倍率を変える
+  function zoomTo(value, cx, cy) {
+    const tree = document.querySelector('#canvas .tree'), wrap = $('canvas-wrap');
+    const before = tree.getBoundingClientRect();
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
+    for (const svg of document.querySelectorAll('#canvas svg')) {
+      svg.setAttribute('width', svg.dataset.w * zoom);
+      svg.setAttribute('height', svg.dataset.h * zoom);
+    }
+    $('opt-zoom').value = Math.round(zoom * 100);
+    const after = tree.getBoundingClientRect();
+    if (!before.width || !before.height) return;
+    wrap.scrollLeft += after.left + (cx - before.left) / before.width * after.width - cx;
+    wrap.scrollTop += after.top + (cy - before.top) / before.height * after.height - cy;
+  }
+  // 家系図の全体が収まる倍率にする(拡大はしない)
+  function zoomToFit() {
+    const wrap = $('canvas-wrap'), st = getComputedStyle($('canvas'));
+    const tree = document.querySelector('#canvas .tree').dataset, legend = document.querySelector('#canvas .legend').dataset;
+    const pad = parseFloat(st.paddingLeft) * 2;
+    const w = wrap.clientWidth - pad;
+    const h = wrap.clientHeight - ($('message').hidden ? 0 : $('message').offsetHeight) - pad - parseFloat(st.rowGap);
+    zoomTo(Math.min(1, w / tree.w, h / (Number(tree.h) + Number(legend.h))), 0, 0);
   }
 
   function renderList() {
@@ -230,8 +265,11 @@
     ul.replaceChildren();
     const gen = Kinship.generations(data);
     const list = data.persons.slice().sort((a, b) => (gen.get(a.id) || 0) - (gen.get(b.id) || 0));
+    const squash = t => t.replace(/\s/g, '');
+    const word = MOBILE.matches ? squash($('list-filter').value) : '';
     for (const p of list) {
       const inf = model.info.get(p.id) || {};
+      if (word && ![p.name, inf.term || ''].some(t => squash(t).includes(word))) continue;
       const li = document.createElement('li');
       if (p.id === selected) li.className = 'selected';
       const sw = document.createElement('span');
@@ -244,7 +282,12 @@
       const n = document.createElement('span');
       n.textContent = p.name || '(名前なし)';
       li.append(sw, t, n);
-      li.addEventListener('click', () => { selected = p.id; render(); });
+      li.addEventListener('click', () => {
+        commit(p.id);
+        if (!MOBILE.matches) return;
+        document.body.classList.remove('show-list');
+        scrollToPerson(p.id);
+      });
       ul.appendChild(li);
     }
   }
@@ -259,11 +302,47 @@
   }
   function field(label, input) {
     const d = document.createElement('label');
-    d.className = 'field';
+    d.className = 'field edit-part';
     const s = document.createElement('span');
     s.textContent = label;
     d.append(s, input);
     return d;
+  }
+
+  // 見出し(続柄・親等。スマートフォンでは名前も表示する)
+  function fillHeading(term, p) {
+    const inf = model.info.get(p.id) || {};
+    term.textContent = inf.term || '(本人との親族関係なし)';
+    if (inf.degree !== null && inf.degree !== undefined && inf.kind !== 'self' && inf.kind !== 'spouse') {
+      const sm = document.createElement('small');
+      sm.textContent = `${inf.degree}親等${inf.kind === 'inlaw' ? '(姻族)' : ''}`;
+      term.appendChild(sm);
+    }
+    const name = document.createElement('span');
+    name.className = 'name m-only';
+    name.textContent = p.name || '(名前なし)';
+    term.appendChild(name);
+  }
+  // 入力欄の変更を反映する。編集欄を作り直すと、入力の直後に押したボタンが効かなくなるため、見出しだけを書き換える
+  function commitField(p) {
+    save();
+    updateModel();
+    renderCanvas();
+    renderList();
+    const term = document.querySelector('#editor .term');
+    if (term && p.id === selected) fillHeading(term, p);
+  }
+
+  function setSheet(mode) {
+    sheet = mode;
+    document.body.dataset.sheet = sheet;
+    for (const b of document.querySelectorAll('.sheet-tabs button')) b.setAttribute('aria-expanded', b.dataset.sheet === sheet);
+    if (MOBILE.matches) { $('editor').scrollTop = 0; scrollToPerson(selected); }
+  }
+  // 家族を追加したあと、スマートフォンでは編集欄を閉じて、追加した人物を図に表示する
+  function added(id) {
+    commit(id);
+    if (MOBILE.matches) setSheet('closed');
   }
 
   function renderEditor() {
@@ -279,17 +358,20 @@
     h.textContent = '選択中の人物';
     const term = document.createElement('div');
     term.className = 'term';
-    term.textContent = inf.term || '(本人との親族関係なし)';
-    if (inf.degree !== null && inf.degree !== undefined && inf.kind !== 'self' && inf.kind !== 'spouse') {
-      const sm = document.createElement('small');
-      sm.textContent = `${inf.degree}親等${inf.kind === 'inlaw' ? '(姻族)' : ''}`;
-      term.appendChild(sm);
+    fillHeading(term, p);
+    const tabs = document.createElement('div');
+    tabs.className = 'sheet-tabs m-only';
+    for (const [mode, label] of [['edit', '編集'], ['add', '家族を追加']]) {
+      const b = button(label, () => setSheet(sheet === mode ? 'closed' : mode));
+      b.dataset.sheet = mode;
+      b.setAttribute('aria-expanded', sheet === mode);
+      tabs.appendChild(b);
     }
-    box.append(h, term);
+    box.append(h, term, tabs);
 
     const name = document.createElement('input');
     name.type = 'text'; name.value = p.name; name.placeholder = '例: 山田 太郎';
-    name.addEventListener('change', () => { p.name = name.value.trim(); commit(); });
+    name.addEventListener('change', () => { p.name = name.value.trim(); commitField(p); });
     box.appendChild(field('名前', name));
 
     const sex = document.createElement('select');
@@ -300,7 +382,7 @@
 
     const birth = document.createElement('input');
     birth.type = 'text'; birth.value = p.birth; birth.placeholder = '例: 1950 または 1950-04-01';
-    birth.addEventListener('change', () => { p.birth = birth.value.trim(); commit(); });
+    birth.addEventListener('change', () => { p.birth = birth.value.trim(); commitField(p); });
     box.appendChild(field('生年月日', birth));
 
     const dead = document.createElement('input');
@@ -308,38 +390,44 @@
     dead.addEventListener('change', () => { p.dead = dead.checked; commit(); });
     box.appendChild(field('故人', dead));
 
-    const acts = document.createElement('div');
-    acts.className = 'actions';
-    const sec = t => { const e = document.createElement('h3'); e.textContent = t; acts.appendChild(e); };
+    let acts;
+    const sec = (t, part) => {
+      acts = document.createElement('div');
+      acts.className = 'actions ' + part;
+      const e = document.createElement('h3');
+      e.textContent = t;
+      acts.appendChild(e);
+      box.appendChild(acts);
+    };
 
-    sec('家族を追加');
+    sec('家族を追加', 'add-part');
     const pu = parentUnion(p.id);
-    const addParentsBtn = button(pu ? 'もう 1 人の親を追加' : '親を追加', () => commit(ops.addParents(p.id)));
+    const addParentsBtn = button(pu ? 'もう 1 人の親を追加' : '親を追加', () => added(ops.addParents(p.id)));
     if (pu && pu.partners.length >= 2) addParentsBtn.disabled = true;
     acts.appendChild(addParentsBtn);
-    acts.appendChild(button('配偶者を追加', () => commit(ops.addSpouse(p.id))));
+    acts.appendChild(button('配偶者を追加', () => added(ops.addSpouse(p.id))));
 
     const myUnions = unionsOf(p.id);
     const withSpouse = myUnions.filter(u => u.partners.length > 1);
     if (withSpouse.length <= 1) {
       const uid = withSpouse[0] ? withSpouse[0].id : null;
-      acts.appendChild(button('息子を追加', () => commit(ops.addChild(p.id, uid, 'M'))));
-      acts.appendChild(button('娘を追加', () => commit(ops.addChild(p.id, uid, 'F'))));
+      acts.appendChild(button('息子を追加', () => added(ops.addChild(p.id, uid, 'M'))));
+      acts.appendChild(button('娘を追加', () => added(ops.addChild(p.id, uid, 'F'))));
     } else {
       for (const u of withSpouse) {
         const sp = person(u.partners.find(x => x !== p.id));
         const spName = sp.name || (model.info.get(sp.id) || {}).term || '配偶者';
-        acts.appendChild(button(`${spName}との息子を追加`, () => commit(ops.addChild(p.id, u.id, 'M'))));
-        acts.appendChild(button(`${spName}との娘を追加`, () => commit(ops.addChild(p.id, u.id, 'F'))));
+        acts.appendChild(button(`${spName}との息子を追加`, () => added(ops.addChild(p.id, u.id, 'M'))));
+        acts.appendChild(button(`${spName}との娘を追加`, () => added(ops.addChild(p.id, u.id, 'F'))));
       }
     }
     if (pu) {
       for (const [label, sx, older] of [['兄', 'M', true], ['姉', 'F', true], ['弟', 'M', false], ['妹', 'F', false]]) {
-        acts.appendChild(button(`${label}を追加`, () => commit(ops.addSibling(p.id, sx, older))));
+        acts.appendChild(button(`${label}を追加`, () => added(ops.addSibling(p.id, sx, older))));
       }
     }
 
-    sec('順序と設定');
+    sec('順序と設定', 'edit-part');
     if (pu && pu.children.length > 1) {
       const i = pu.children.indexOf(p.id);
       const older = button('年長側へ移動', () => { ops.move(p.id, -1); commit(); });
@@ -356,13 +444,13 @@
       if (!await ask(`「${p.name || inf.term || 'この人物'}」を削除しますか?`)) return;
       ops.remove(p.id);
       commit(data.selfId);
+      if (MOBILE.matches) setSheet('closed');
     }, 'danger');
     del.disabled = data.persons.length <= 1;
     acts.appendChild(del);
-    box.appendChild(acts);
 
     const hint = document.createElement('p');
-    hint.className = 'hint';
+    hint.className = 'hint edit-part';
     hint.textContent = '兄弟姉妹は年長順に登録します。生年月日を入力すると、いとこなど親の異なる人物の年長・年少も判定します。';
     box.appendChild(hint);
   }
@@ -385,24 +473,42 @@
     const d = new Date(), z = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}`;
   }
-  function message(text, isError) {
+  // keep: 閉じるまで表示し続ける
+  function message(text, isError, keep) {
     const m = $('message');
     m.textContent = text;
     m.className = 'message' + (isError ? ' error' : '');
     m.hidden = !text;
     clearTimeout(message.t);
-    if (text) message.t = setTimeout(() => { m.hidden = true; }, 6000);
+    if (keep) m.appendChild(button('閉じる', () => { m.hidden = true; }, 'close'));
+    else if (text) message.t = setTimeout(() => { m.hidden = true; }, 6000);
+  }
+
+  // スマートフォンのブラウザは、しばらく開かないページの保存内容を消すことがあるため、控えの保存を促す
+  const BACKUP_KEY = 'kakeizu-backup', BACKUP_DAYS = 7;
+  function markBackup(done) {
+    try {
+      if (done) localStorage.setItem(BACKUP_KEY, String(Date.now()));
+      else localStorage.removeItem(BACKUP_KEY);
+    } catch (e) { /* 記録できない場合は、次に開いたときも案内する */ }
+  }
+  function remindBackup() {
+    if (!MOBILE.matches || data.persons.length < 2) return;
+    let last = 0;
+    try { last = Number(localStorage.getItem(BACKUP_KEY)) || 0; } catch (e) { /* 控えなしとして扱う */ }
+    if (Date.now() - last < BACKUP_DAYS * 86400000) return;
+    message('家系図はこのブラウザの中だけに保存されています。メニューの「データを保存 (JSON)」で控えを保存してください。', false, true);
   }
 
   $('btn-xlsx').addEventListener('click', async () => {
     try {
       const buf = Xlsx.buildXlsx(data, FamilyLayout.layout(data, data.settings));
-      if (await FileSave.save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `家系図_${stamp()}.xlsx`)) message('Excel ファイルを書き出しました。');
+      if (await FileSave.save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `家系図_${stamp()}.xlsx`)) { markBackup(true); message('Excel ファイルを書き出しました。'); }
     } catch (e) { message('書き出しに失敗しました: ' + e.message, true); }
   });
   $('btn-save').addEventListener('click', async () => {
     try {
-      if (await FileSave.save(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `家系図_${stamp()}.json`)) message('データを保存しました。');
+      if (await FileSave.save(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `家系図_${stamp()}.json`)) { markBackup(true); message('データを保存しました。'); }
     } catch (e) { message('保存に失敗しました: ' + e.message, true); }
   });
   $('file-open').addEventListener('change', async ev => {
@@ -425,12 +531,14 @@
   $('btn-new').addEventListener('click', async () => {
     if (!await ask('編集中の家系図を破棄して、新規作成しますか?')) return;
     data = blank();
+    markBackup(false);
     commit(data.selfId);
     scrollToSelf();
   });
   $('btn-sample').addEventListener('click', async () => {
     if (data.persons.length > 1 && !await ask('編集中の家系図を破棄して、サンプルを開きますか?')) return;
     data = normalize(FamilySample.sample());
+    markBackup(false);
     commit(data.selfId);
     scrollToSelf();
   });
@@ -442,8 +550,80 @@
     scrollToSelf();
   });
   $('opt-oldest-right').addEventListener('change', e => { data.settings.oldestRight = e.target.checked; commit(); });
-  $('opt-zoom').addEventListener('input', renderCanvas);
+  $('opt-zoom').addEventListener('input', e => { zoom = Number(e.target.value) / 100; renderCanvas(); });
 
+  // ---------- スマートフォン用の操作 ----------
+  function toggleMenu(open) {
+    document.body.classList.toggle('menu-open', open);
+    $('btn-menu').setAttribute('aria-expanded', open);
+  }
+  $('btn-menu').addEventListener('click', () => toggleMenu(!document.body.classList.contains('menu-open')));
+  $('backdrop').addEventListener('click', () => toggleMenu(false));
+  $('menu').addEventListener('click', e => { if (e.target.closest('button, .file-btn')) toggleMenu(false); });
+  $('btn-list').addEventListener('click', () => {
+    $('list-filter').value = '';
+    renderList();
+    document.body.classList.add('show-list');
+  });
+  $('btn-list-close').addEventListener('click', () => document.body.classList.remove('show-list'));
+  $('list-filter').addEventListener('input', renderList);
+  $('btn-fit').addEventListener('click', zoomToFit);
+  $('btn-self').addEventListener('click', () => {
+    if (zoom < 1) zoomTo(1, 0, 0);
+    selected = data.selfId;
+    render();
+    scrollToSelf();
+  });
+
+  // 2 本の指での拡大・縮小と移動
+  const wrap = $('canvas-wrap');
+  let pinch = null;
+  const fingers = e => {
+    const [a, b] = e.touches;
+    return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+  };
+  wrap.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2) { pinch = null; return; }
+    e.preventDefault();
+    pinch = Object.assign(fingers(e), { zoom });
+  }, { passive: false });
+  wrap.addEventListener('touchmove', e => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const f = fingers(e);
+    wrap.scrollLeft -= f.x - pinch.x;
+    wrap.scrollTop -= f.y - pinch.y;
+    pinch.x = f.x; pinch.y = f.y;
+    if (pinch.d) zoomTo(pinch.zoom * f.d / pinch.d, f.x, f.y);
+  }, { passive: false });
+  for (const t of ['touchend', 'touchcancel']) wrap.addEventListener(t, () => { pinch = null; });
+
+  // 編集欄の見出しを上下に払うと、開く・閉じる
+  let swipeY = null;
+  $('editor').addEventListener('touchstart', e => { swipeY = e.target.closest('.term') ? e.touches[0].clientY : null; }, { passive: true });
+  $('editor').addEventListener('touchend', e => {
+    if (swipeY === null || !MOBILE.matches) return;
+    const dy = e.changedTouches[0].clientY - swipeY;
+    swipeY = null;
+    if (dy < -30 && sheet === 'closed') setSheet('edit');
+    else if (dy > 30) setSheet('closed');
+  });
+
+  // 画面の幅に合わせて、「家系」の選択欄を上の行(スマートフォン)または表示の設定(パソコン)に置く
+  function arrange() {
+    if (MOBILE.matches) $('menu').before($('side-field'));
+    else {
+      $('view-options').children[0].after($('side-field'));
+      $('list-filter').value = '';
+      toggleMenu(false);
+      document.body.classList.remove('show-list');
+    }
+  }
+  MOBILE.addEventListener('change', () => { arrange(); render(); scrollToSelf(); });
+
+  arrange();
+  setSheet('closed');
   render();
   scrollToSelf();
+  remindBackup();
 })();
