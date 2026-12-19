@@ -140,15 +140,9 @@
     return `配偶者の${t}`;
   }
 
-  // 全員の {term, degree, kind} を返す。kind: self / blood / spouse / inlaw / none
-  function computeAll(data) {
-    const ix = buildIndex(data);
+  // ego の血族・配偶者・姻族の {term, degree, kind} を返す。名称のない人物は含めない
+  function termsFrom(data, ix, ego) {
     const out = new Map();
-    const ego = data.selfId;
-    if (!ego || !ix.byId.has(ego)) {
-      for (const p of data.persons) out.set(p.id, { term: '', degree: null, kind: 'none' });
-      return out;
-    }
     const blood = bloodRelations(ix, ego);
     for (const [q, rel] of blood) {
       out.set(q, { term: bloodTerm(ix, q, rel), degree: rel.up + rel.down, kind: q === ego ? 'self' : 'blood' });
@@ -171,6 +165,25 @@
       for (const [q, rel] of bloodRelations(ix, S)) {
         if (out.has(q) || q === S) continue;
         out.set(q, { term: spouseSideTerm(bloodTerm(ix, q, rel), rel), degree: rel.up + rel.down, kind: 'inlaw' });
+      }
+    }
+    return out;
+  }
+
+  // 全員の {term, degree, kind} を返す。kind: self / blood / spouse / inlaw / none
+  function computeAll(data) {
+    const ix = buildIndex(data);
+    const ego = data.selfId;
+    const out = ego && ix.byId.has(ego) ? termsFrom(data, ix, ego) : new Map();
+    // 血族の配偶者の家族など、名称のない人物は、近い姻族から順に「義弟の父」のように表す
+    if (out.size && out.size < data.persons.length) {
+      const bases = [...out].filter(([id, x]) => (x.kind === 'inlaw' || x.kind === 'spouse') && ix.childUnion.has(id));
+      bases.sort((a, b) => a[1].degree - b[1].degree);
+      for (const [id, base] of bases) {
+        const prefix = base.kind === 'spouse' ? '配偶者' : base.term;
+        for (const [q, x] of termsFrom(data, ix, id)) {
+          if (!out.has(q)) out.set(q, { term: `${prefix}の${x.term}`, degree: null, kind: 'none' });
+        }
       }
     }
     for (const p of data.persons) {

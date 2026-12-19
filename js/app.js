@@ -115,7 +115,12 @@
         u.children = u.children.filter(x => x !== id);
       }
       data.unions = data.unions.filter(u => u.partners.length);
-      if (data.selfId === id) data.selfId = data.persons[0] ? data.persons[0].id : null;
+      if (data.selfId === id) ops.setSelf(data.persons[0] ? data.persons[0].id : null);
+    },
+    // 父方・母方は本人の両親を基準にするため、本人を替えたら両家の表示に戻す
+    setSelf(id) {
+      data.selfId = id;
+      data.settings.side = 'both';
     },
   };
 
@@ -436,7 +441,7 @@
       younger.disabled = i === pu.children.length - 1;
       acts.append(older, younger);
     }
-    const selfBtn = button('本人に設定', () => { data.selfId = p.id; commit(); });
+    const selfBtn = button('本人に設定', () => { ops.setSelf(p.id); commit(); });
     selfBtn.disabled = data.selfId === p.id;
     acts.appendChild(selfBtn);
     const del = button('削除', async () => {

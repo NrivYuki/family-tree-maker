@@ -47,3 +47,18 @@ test('配偶者とその家族', () => {
   assert.deepStrictEqual(['w', 'wf', 'wm', 'wb'].map(id => info.get(id).term), ['妻', '義父', '義母', '義兄']);
   assert.strictEqual(info.get('wf').degree, 1);
 });
+
+test('血族の配偶者の家族は、その配偶者からの続柄で表し、親等は付けない', () => {
+  const data = sample();
+  for (const [id, sex, birth] of [['wf', 'M', '1950'], ['wm', 'F', '1952'], ['ws', 'F', '1990'], ['wb', 'M', '1980'], ['wbw', 'F', '1981']]) {
+    data.persons.push({ id, name: '', sex, birth });
+  }
+  data.unions.push(
+    { id: 'u_wp', partners: ['wf', 'wm'], children: ['wb', 'b1w', 'ws'] },
+    { id: 'u_wb', partners: ['wb', 'wbw'], children: [] });
+  const info = K.computeAll(data);
+  const ids = ['wf', 'wm', 'ws', 'wb', 'wbw'];
+  assert.deepStrictEqual(ids.map(id => info.get(id).term), ['兄嫁の父', '兄嫁の母', '兄嫁の妹', '兄嫁の兄', '兄嫁の兄嫁']);
+  for (const id of ids) assert.strictEqual(info.get(id).degree, null);
+  for (const [id, want] of Object.entries(EXPECTED)) assert.deepStrictEqual([info.get(id).term, info.get(id).degree], want);
+});
