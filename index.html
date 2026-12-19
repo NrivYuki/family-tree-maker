@@ -13,6 +13,8 @@
   <div id="menu" class="menu">
     <div class="group">
       <button id="btn-list" type="button" class="m-only">人物一覧</button>
+      <button id="btn-undo" type="button">元に戻す</button>
+      <button id="btn-redo" type="button">やり直す</button>
       <button id="btn-new" type="button">新規作成</button>
       <button id="btn-sample" type="button">サンプルを開く</button>
       <label class="file-btn">ファイルを開く<input id="file-open" type="file" accept=".json,.xlsx"></label>
@@ -56,6 +58,7 @@
       <div id="canvas" class="canvas"></div>
     </section>
     <div class="view-tools m-only">
+      <button id="btn-undo-view" type="button">元に戻す</button>
       <button id="btn-fit" type="button">全体</button>
       <button id="btn-self" type="button">本人</button>
     </div>
@@ -66,6 +69,7 @@
   <div class="ask-buttons"><button type="button" id="ask-no">キャンセル</button> <button type="button" id="ask-yes" class="primary">OK</button></div>
 </dialog>
 <script src="js/kinship.js"></script>
+<script src="js/law.js"></script>
 <script src="js/layout.js"></script>
 <script src="js/xlsx.js"></script>
 <script src="js/sample.js"></script>

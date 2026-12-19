@@ -153,7 +153,7 @@
     }
     // align: '' | 'vbox'(縦書き・枠用) | 'header'
     function xf(st) {
-      // 0: 本文、1: 枠の文字(Meiryo 太字 14pt)、2: 一覧の見出し
+      // 0: 本文、1: 枠の文字(Meiryo 太字 14pt)、2: 一覧の見出し、3: 夫婦の線に添える文字
       const fi = fill(st.fill), bi = border(st.border || {}), font = st.font || 0, al = st.align || '';
       const k = `${fi}|${bi}|${font}|${al}`;
       if (!xfIdx.has(k)) {
@@ -161,7 +161,7 @@
         let inner = '';
         if (al === 'vbox') inner = '<alignment horizontal="center" vertical="top" textRotation="255"/>';
         if (al === 'vlegend') inner = '<alignment horizontal="center" vertical="center" textRotation="255"/>';
-        if (al === 'center') inner = '<alignment horizontal="center" vertical="center"/>';
+        if (al === 'center') inner = '<alignment horizontal="center" vertical="center" shrinkToFit="1"/>';
         xfs.push(`<xf numFmtId="0" fontId="${font}" fillId="${fi}" borderId="${bi}" xfId="0"` +
           (fi ? ' applyFill="1"' : '') + (bi ? ' applyBorder="1"' : '') + (font ? ' applyFont="1"' : '') +
           (inner ? ` applyAlignment="1">${inner}</xf>` : '/>'));
@@ -171,7 +171,7 @@
     function xml() {
       const font = (bold, sz, name) => `<font>${bold ? '<b/>' : ''}<sz val="${sz}"/><name val="${name}"/><family val="3"/><charset val="128"/></font>`;
       return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="${NS}">` +
-        `<fonts count="3">${font(false, 10, '游ゴシック')}${font(true, 14, 'Meiryo')}${font(true, 10, '游ゴシック')}</fonts>` +
+        `<fonts count="4">${font(false, 10, '游ゴシック')}${font(true, 14, 'Meiryo')}${font(true, 10, '游ゴシック')}${font(true, 9, 'Meiryo')}</fonts>` +
         `<fills count="${fills.length}">${fills.join('')}</fills>` +
         `<borders count="${borders.length}">${borders.join('')}</borders>` +
         `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
@@ -215,6 +215,8 @@
 
   // 線の種類: 枠は中太、故人の枠は点線、親子の線は太線、夫婦の線は二重線
   const BOX_LINE = 'medium', DEAD_LINE = 'dotted', LINE = 'thick', COUPLE_LINE = 'double';
+  // 離婚・離縁は破線、婚姻していない相手とは一重線、養子への線は二重線
+  const STYLE = { divorced: 'mediumDashed', single: 'thin', adopt: 'double', ended: 'mediumDashed' };
   const ROW_HEIGHT = 20.25;
 
   // model: FamilyLayout.layout の結果
@@ -241,14 +243,21 @@
         }
       }
       for (const part of b.parts) {
-        const c0 = b.col + part.dc;
-        get(b.row, c0).text = part.text;
-        merges.push(`${ref(b.row, c0)}:${ref(b.row + b.h - 1, c0 + part.w - 1)}`);
+        const c0 = b.col + part.dc, r0 = b.row + (part.dr || 0), h = part.h || b.h;
+        get(r0, c0).text = part.text;
+        merges.push(`${ref(r0, c0)}:${ref(r0 + h - 1, c0 + part.w - 1)}`);
+        if (part.mark) for (let c = c0; c < c0 + part.w; c++) Object.assign(get(r0, c), { font: 3, align: 'center' });
       }
     }
     for (const k of model.H) { const [r, c] = k.split(',').map(Number); get(r, c).border.bottom = LINE; }
-    for (const k of model.V) { const [r, c] = k.split(',').map(Number); get(r, c).border.left = LINE; }
-    for (const k of model.D) { const [r, c] = k.split(',').map(Number); get(r, c).border.bottom = COUPLE_LINE; }
+    for (const k of model.V) { const [r, c] = k.split(',').map(Number); get(r, c).border.left = STYLE[model.styleV.get(k)] || LINE; }
+    for (const k of model.D) { const [r, c] = k.split(',').map(Number); get(r, c).border.bottom = STYLE[model.styleD.get(k)] || COUPLE_LINE; }
+    for (const l of model.labels) {
+      for (let c = l.col; c < l.col + l.w; c++) Object.assign(get(l.row, c), { font: 3, align: 'center' });
+      get(l.row, l.col).text = l.text;
+      if (l.w > 1) merges.push(`${ref(l.row, l.col)}:${ref(l.row, l.col + l.w - 1)}`);
+    }
+    model.notes.forEach((text, i) => { get(1 + i, 8).text = text; });
     const out = new Map();
     for (const [k, v] of cells) out.set(k, { s: sb.xf(v), text: v.text });
     return sheetXml(out, {
@@ -260,23 +269,29 @@
   function listSheet(data, info, sb) {
     const K = root.Kinship || require('./kinship.js');
     const ix = K.buildIndex(data);
-    const head = ['名前', '性別', '生年月日', '続柄', '親等', '故人', '父', '母', '配偶者'];
+    const head = ['名前', '性別', '生年月日', '続柄', '親等', '故人', '父', '母', '養父母', '配偶者・相手'];
     const hs = sb.xf({ font: 2, fill: 'D9D9D9', border: { bottom: 'thin' } });
     const cells = new Map();
     head.forEach((h, c) => cells.set('0,' + c, { s: hs, text: h }));
     const nameOf = id => { const p = ix.byId.get(id); return p ? (p.name || (info.get(id) || {}).term || '') : ''; };
     data.persons.forEach((p, i) => {
       const inf = info.get(p.id) || {};
-      const parents = (ix.childUnion.get(p.id) || { partners: [] }).partners.map(id => ix.byId.get(id));
-      const father = parents.find(x => x && x.sex !== 'F');
-      const mother = parents.find(x => x && x.sex === 'F');
-      const spouses = (ix.unionsOf.get(p.id) || []).flatMap(u => u.partners.filter(x => x !== p.id)).map(nameOf);
+      const unions = ix.parentUnions.get(p.id) || [];
+      const parents = unions.filter(u => !K.linkOf(u, p.id)).flatMap(u => u.partners).map(id => ix.byId.get(id));
+      const father = parents.find(x => x.sex !== 'F');
+      const mother = parents.find(x => x !== father);
+      const adoptive = unions.filter(u => K.linkOf(u, p.id)).map(u => {
+        const l = K.linkOf(u, p.id);
+        return u.partners.filter(id => !parents.some(x => x.id === id)).map(nameOf).join('・') + (l.ended ? '(離縁)' : l.kind === 'special' ? '(特別養子)' : '');
+      });
+      const spouses = (ix.unionsOf.get(p.id) || []).flatMap(u => u.partners.filter(x => x !== p.id)
+        .map(x => nameOf(x) + (K.statusOf(u) === 'marriage' ? '' : `(${K.STATUS[K.statusOf(u)]})`)));
       const row = [p.name || '', p.sex === 'F' ? '女' : '男', p.birth || '', inf.term || '',
         inf.degree === null || inf.degree === undefined ? '' : inf.degree, p.dead ? '故人' : '',
-        father ? nameOf(father.id) : '', mother ? nameOf(mother.id) : '', spouses.join('、')];
+        father ? nameOf(father.id) : '', mother ? nameOf(mother.id) : '', adoptive.join('、'), spouses.join('、')];
       row.forEach((v, c) => cells.set(`${i + 1},${c}`, { s: 0, text: v }));
     });
-    return sheetXml(cells, { cols: '<col min="1" max="9" width="14" customWidth="1"/>' });
+    return sheetXml(cells, { cols: '<col min="1" max="10" width="14" customWidth="1"/>' });
   }
 
   const DATA_MARK = 'kakeizu-data-v1';

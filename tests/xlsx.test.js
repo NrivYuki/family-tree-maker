@@ -29,3 +29,25 @@ test('線種: 枠は中太線、故人は点線、親子は太線、夫婦は二
   const styles = await z.read('xl/styles.xml');
   for (const s of ['medium', 'dotted', 'thick', 'double']) assert.ok(styles.includes(`style="${s}"`), s);
 });
+
+test('離婚は破線、事実婚は一重線、養子への線は二重線で書き出し、一覧に状態を載せる', async () => {
+  const person = (id, sex) => ({ id, name: id, sex, birth: '', dead: false });
+  const data = {
+    selfId: 'self',
+    persons: [person('self', 'M'), person('ex', 'F'), person('partner', 'F'), person('kid', 'F'), person('af', 'M'), person('fa', 'M')],
+    unions: [
+      { id: 'u1', partners: ['self', 'ex'], children: ['kid'], status: 'divorced' },
+      { id: 'u2', partners: ['self', 'partner'], children: [], status: 'partner' },
+      { id: 'u3', partners: ['fa'], children: ['self'] },
+      { id: 'u4', partners: ['af'], children: ['self'], adopted: { self: { kind: 'normal', ended: false, date: '' } } },
+    ],
+  };
+  const z = await X.unzip(X.buildXlsx(data, layout(data, { label: 'term', oldestRight: true })));
+  const styles = await z.read('xl/styles.xml');
+  for (const s of ['<bottom style="mediumDashed"', '<bottom style="thin"', '<left style="double"']) assert.ok(styles.includes(s), s);
+  const tree = await z.read('xl/worksheets/sheet1.xml');
+  for (const s of ['離婚', '事実婚', '※1', '夫婦の破線: 離婚・婚姻の取消し']) assert.ok(tree.includes(`>${s}<`), s);
+  const list = await z.read('xl/worksheets/sheet2.xml');
+  const self = [.../<row r="2".*?<\/row>/.exec(list)[0].matchAll(/<t[^>]*>([^<]*)</g)].map(m => m[1]);
+  assert.deepStrictEqual(self.slice(-3), ['fa', 'af', 'ex(離婚・婚姻の取消し)、partner(事実婚)']);
+});

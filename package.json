@@ -8,7 +8,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test tests/kinship.test.js tests/layout.test.js tests/xlsx.test.js",
+    "test": "node --test tests/cases.test.js tests/kinship.test.js tests/layout.test.js tests/xlsx.test.js",
     "sample": "node tools/write-sample.js"
   }
 }
