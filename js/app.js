@@ -30,7 +30,7 @@
   }
   function normalize(d) {
     d.version = 1;
-    d.persons = d.persons.map(p => ({ id: String(p.id), name: p.name || '', sex: p.sex === 'F' ? 'F' : 'M', birth: p.birth || '', dead: !!p.dead }));
+    d.persons = d.persons.map(p => ({ id: String(p.id), name: p.name || '', sex: p.sex === 'F' ? 'F' : 'M', birth: p.birth || '', dead: !!p.dead, note: p.note || '' }));
     const ids = new Set(d.persons.map(p => p.id));
     const born = new Set(); // 実の父母が登録済みの人物。実の父母は 1 組だけにする
     d.unions = (d.unions || []).map(u => {
@@ -52,6 +52,7 @@
     }).filter(u => u.partners.length);
     if (!ids.has(d.selfId)) d.selfId = d.persons[0] ? d.persons[0].id : null;
     d.settings = Object.assign({ label: 'term', oldestRight: true, side: 'both' }, d.settings || {});
+    if (d.settings.label !== 'name') d.settings.label = 'term';
     return d;
   }
   // 変更前の状態。「元に戻す」と「やり直す」に使う
@@ -240,11 +241,11 @@
     return e;
   }
 
-  // 枠を囲む範囲だけを表示する SVG を作る(線は枠どうしを結ぶため、この範囲に収まる)
+  // 枠と、枠の上の文字を囲む範囲だけを表示する SVG を作る(線は枠どうしを結ぶため、この範囲に収まる)
   function svgFor(boxes) {
     if (!boxes.length) return el('svg', { width: 0, height: 0 });
     const x0 = Math.min(...boxes.map(b => b.col)), x1 = Math.max(...boxes.map(b => b.col + b.w));
-    const y0 = Math.min(...boxes.map(b => b.row)), y1 = Math.max(...boxes.map(b => b.row + b.h));
+    const y0 = Math.min(...boxes.map(b => b.row)), y1 = Math.max(...boxes.map(b => b.row + (b.h || 1)));
     const pad = 3; // 端の線が切れないための余白(px)
     const W = (x1 - x0) * CELL_W + pad * 2, H = (y1 - y0) * CELL_H + pad * 2;
     return el('svg', {
@@ -257,7 +258,7 @@
   function renderCanvas() {
     const legend = svgFor(model.boxes.filter(b => b.legend));
     legend.setAttribute('class', 'legend');
-    const svg = svgFor(model.boxes.filter(b => !b.legend));
+    const svg = svgFor([...model.boxes.filter(b => !b.legend), ...model.captions]);
     svg.setAttribute('class', 'tree');
     const lines = el('g', { stroke: '#000', 'stroke-width': 3, 'stroke-linecap': 'square' }, svg);
     // 連続するセルの線は 1 本にまとめて描く(セルごとに描くと、縮小時に破線のように見える)
@@ -295,6 +296,9 @@
     for (const s of runs(styled(model.D, model.styleD, 'divorced'), false)) across(s, 0, dash);
     for (const l of model.labels) {
       el('text', { x: (l.col + l.w / 2) * CELL_W, y: (l.row + 1) * CELL_H - 5, 'text-anchor': 'middle', 'font-size': Math.min(11, (l.w * CELL_W - 2) / l.text.length) }, svg).textContent = l.text;
+    }
+    for (const n of model.captions) {
+      el('text', { x: (n.col + n.w / 2) * CELL_W, y: (n.row + 0.75) * CELL_H, 'text-anchor': 'middle', 'font-size': Math.min(12, (n.w * CELL_W - 4) / [...n.text].length) }, svg).textContent = n.text;
     }
     for (const b of model.boxes) {
       const g = el('g', { class: 'box' + (b.id && b.id === selected ? ' selected' : ''), 'data-id': b.id || '' }, b.legend ? legend : svg);
@@ -378,7 +382,7 @@
     const word = MOBILE.matches ? squash($('list-filter').value) : '';
     for (const p of list) {
       const inf = model.info.get(p.id) || {};
-      if (word && ![p.name, inf.term || ''].some(t => squash(t).includes(word))) continue;
+      if (word && ![p.name, inf.term || '', p.note || ''].some(t => squash(t).includes(word))) continue;
       const li = document.createElement('li');
       if (p.id === selected) li.className = 'selected';
       const sw = document.createElement('span');
@@ -551,6 +555,12 @@
     dead.type = 'checkbox'; dead.checked = p.dead;
     dead.addEventListener('change', () => { p.dead = dead.checked; commit(); });
     box.appendChild(field('故人', dead));
+
+    const note = document.createElement('input');
+    note.type = 'text'; note.value = p.note || ''; note.placeholder = '例: 山田家 断絶'; note.maxLength = 40;
+    note.title = '図の枠の上に文字だけを表示します';
+    note.addEventListener('change', () => { p.note = note.value.trim(); commitField(p); });
+    box.appendChild(field('家名・備考', note));
 
     let acts;
     const sec = (t, part) => {
@@ -810,7 +820,7 @@
 
   $('btn-xlsx').addEventListener('click', async () => {
     try {
-      const buf = Xlsx.buildXlsx(data, FamilyLayout.layout(data, data.settings));
+      const buf = Xlsx.buildXlsx(data, data.settings);
       if (await FileSave.save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `家系図_${stamp()}.xlsx`)) { markBackup(true); message('Excel ファイルを書き出しました。'); }
     } catch (e) { message('書き出しに失敗しました: ' + e.message, true); }
   });

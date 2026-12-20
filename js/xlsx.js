@@ -1,5 +1,5 @@
 // .xlsx の書き出しと読み込み(外部ライブラリなし)
-// 書き出し: 家系図シート・一覧シート・編集用データの隠しシートの 3 枚
+// 書き出し: 家系図(名前)・続柄・一覧と、編集用データの隠しシート
 (function (root) {
   'use strict';
 
@@ -134,6 +134,14 @@
     const borderIdx = new Map([['////', 0]]);
     const xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
     const xfIdx = new Map([['0|0|0|', 0]]);
+    // 0: 本文、1: 枠の文字、2: 一覧の見出し、3: 夫婦の線に添える文字。4 以降は、長い文字を枠に収めるために小さくした枠の文字
+    const fontXml = (bold, sz, name) => `<font>${bold ? '<b/>' : ''}<sz val="${sz}"/><name val="${name}"/><family val="3"/><charset val="128"/></font>`;
+    const fonts = [fontXml(false, 10, '游ゴシック'), fontXml(true, BOX_FONT, 'Meiryo'), fontXml(true, 10, '游ゴシック'), fontXml(true, 9, 'Meiryo')];
+    function boxFont(size) {
+      const f = fontXml(true, size, 'Meiryo');
+      if (!fonts.includes(f)) fonts.push(f);
+      return fonts.indexOf(f);
+    }
     function fill(rgb) {
       if (!rgb) return 0;
       if (!fillIdx.has(rgb)) {
@@ -153,7 +161,6 @@
     }
     // align: '' | 'vbox'(縦書き・枠用) | 'header'
     function xf(st) {
-      // 0: 本文、1: 枠の文字(Meiryo 太字 14pt)、2: 一覧の見出し、3: 夫婦の線に添える文字
       const fi = fill(st.fill), bi = border(st.border || {}), font = st.font || 0, al = st.align || '';
       const k = `${fi}|${bi}|${font}|${al}`;
       if (!xfIdx.has(k)) {
@@ -169,9 +176,8 @@
       return xfIdx.get(k);
     }
     function xml() {
-      const font = (bold, sz, name) => `<font>${bold ? '<b/>' : ''}<sz val="${sz}"/><name val="${name}"/><family val="3"/><charset val="128"/></font>`;
       return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="${NS}">` +
-        `<fonts count="4">${font(false, 10, '游ゴシック')}${font(true, 14, 'Meiryo')}${font(true, 10, '游ゴシック')}${font(true, 9, 'Meiryo')}</fonts>` +
+        `<fonts count="${fonts.length}">${fonts.join('')}</fonts>` +
         `<fills count="${fills.length}">${fills.join('')}</fills>` +
         `<borders count="${borders.length}">${borders.join('')}</borders>` +
         `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
@@ -179,7 +185,7 @@
         `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
         `</styleSheet>`;
     }
-    return { xf, xml };
+    return { xf, xml, boxFont };
   }
 
   function sheetXml(cells, opts) {
@@ -218,9 +224,12 @@
   // 離婚・離縁は破線、婚姻していない相手とは一重線、養子への線は二重線
   const STYLE = { divorced: 'mediumDashed', single: 'thin', adopt: 'double', ended: 'mediumDashed' };
   const ROW_HEIGHT = 20.25;
+  // 枠の文字の大きさ(pt)。縦書きの 1 文字には、文字の大きさの約 1.5 倍の高さが要る。余裕を見て 1.6 倍で計算する
+  const BOX_FONT = 14;
+  const fontSizeFor = (text, rows) => Math.max(4, Math.min(BOX_FONT, Math.floor(rows * ROW_HEIGHT / ([...text].length * 1.6) * 2) / 2));
 
   // model: FamilyLayout.layout の結果
-  function treeSheet(model, sb) {
+  function treeSheet(model, sb, tabSelected) {
     const cells = new Map();
     const get = (r, c) => {
       const k = r + ',' + c;
@@ -245,6 +254,7 @@
       for (const part of b.parts) {
         const c0 = b.col + part.dc, r0 = b.row + (part.dr || 0), h = part.h || b.h;
         get(r0, c0).text = part.text;
+        if (part.text && !b.legend && !part.mark) get(r0, c0).font = sb.boxFont(fontSizeFor(part.text, h));
         merges.push(`${ref(r0, c0)}:${ref(r0 + h - 1, c0 + part.w - 1)}`);
         if (part.mark) for (let c = c0; c < c0 + part.w; c++) Object.assign(get(r0, c), { font: 3, align: 'center' });
       }
@@ -252,7 +262,7 @@
     for (const k of model.H) { const [r, c] = k.split(',').map(Number); get(r, c).border.bottom = LINE; }
     for (const k of model.V) { const [r, c] = k.split(',').map(Number); get(r, c).border.left = STYLE[model.styleV.get(k)] || LINE; }
     for (const k of model.D) { const [r, c] = k.split(',').map(Number); get(r, c).border.bottom = STYLE[model.styleD.get(k)] || COUPLE_LINE; }
-    for (const l of model.labels) {
+    for (const l of [...model.labels, ...model.captions]) {
       for (let c = l.col; c < l.col + l.w; c++) Object.assign(get(l.row, c), { font: 3, align: 'center' });
       get(l.row, l.col).text = l.text;
       if (l.w > 1) merges.push(`${ref(l.row, l.col)}:${ref(l.row, l.col + l.w - 1)}`);
@@ -261,7 +271,7 @@
     const out = new Map();
     for (const [k, v] of cells) out.set(k, { s: sb.xf(v), text: v.text });
     return sheetXml(out, {
-      merges, landscape: true, rowHeight: ROW_HEIGHT, tabSelected: true,
+      merges, landscape: true, rowHeight: ROW_HEIGHT, tabSelected,
       cols: `<col min="1" max="${model.cols}" width="3.43" customWidth="1"/>`,
     });
   }
@@ -269,7 +279,7 @@
   function listSheet(data, info, sb) {
     const K = root.Kinship || require('./kinship.js');
     const ix = K.buildIndex(data);
-    const head = ['名前', '性別', '生年月日', '続柄', '親等', '故人', '父', '母', '養父母', '配偶者・相手'];
+    const head = ['名前', '性別', '生年月日', '続柄', '親等', '故人', '父', '母', '養父母', '配偶者・相手', '家名・備考'];
     const hs = sb.xf({ font: 2, fill: 'D9D9D9', border: { bottom: 'thin' } });
     const cells = new Map();
     head.forEach((h, c) => cells.set('0,' + c, { s: hs, text: h }));
@@ -288,25 +298,37 @@
         .map(x => nameOf(x) + (K.statusOf(u) === 'marriage' ? '' : `(${K.STATUS[K.statusOf(u)]})`)));
       const row = [p.name || '', p.sex === 'F' ? '女' : '男', p.birth || '', inf.term || '',
         inf.degree === null || inf.degree === undefined ? '' : inf.degree, p.dead ? '故人' : '',
-        father ? nameOf(father.id) : '', mother ? nameOf(mother.id) : '', adoptive.join('、'), spouses.join('、')];
+        father ? nameOf(father.id) : '', mother ? nameOf(mother.id) : '', adoptive.join('、'), spouses.join('、'), p.note || ''];
       row.forEach((v, c) => cells.set(`${i + 1},${c}`, { s: 0, text: v }));
     });
-    return sheetXml(cells, { cols: '<col min="1" max="10" width="14" customWidth="1"/>' });
+    return sheetXml(cells, { cols: '<col min="1" max="11" width="14" customWidth="1"/>' });
   }
 
   const DATA_MARK = 'kakeizu-data-v1';
   function dataSheet(data) {
     const json = JSON.stringify(data);
     const cells = new Map([['0,0', { s: 0, text: DATA_MARK }]]);
-    for (let i = 0, r = 1; i < json.length; i += 30000, r++) cells.set(r + ',0', { s: 0, text: json.slice(i, i + 30000) });
+    for (let i = 0, r = 1; i < json.length; r++) {
+      let end = i + 30000;
+      if (/[\uD800-\uDBFF]/.test(json.charAt(end - 1))) end--; // 2 単位で表す文字(𠮷 など)の途中で分けない
+      cells.set(r + ',0', { s: 0, text: json.slice(i, end) });
+      i = end;
+    }
     return sheetXml(cells, {});
   }
 
-  function buildXlsx(data, model) {
+  // opts: FamilyLayout.layout の設定。名前の図と続柄の図は別のシートにする(label は使わない)
+  function buildXlsx(data, opts) {
+    const { layout } = root.FamilyLayout || require('./layout.js');
     const sb = StyleBook();
+    const model = label => layout(data, Object.assign({}, opts, { label }));
+    const term = model('term');
+    // 名前を 1 人も入力していない場合、名前の図は続柄の図と同じになるため省く
+    const named = data.persons.some(p => (p.name || '').trim());
     const sheets = [
-      { name: '家系図', xml: treeSheet(model, sb) },
-      { name: '一覧', xml: listSheet(data, model.info, sb) },
+      ...(named ? [{ name: '家系図', xml: treeSheet(model('name'), sb, true) }] : []),
+      { name: '続柄', xml: treeSheet(term, sb, !named) },
+      { name: '一覧', xml: listSheet(data, term.info, sb) },
       { name: '_data', xml: dataSheet(data), hidden: true },
     ];
     const files = [

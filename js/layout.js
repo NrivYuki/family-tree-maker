@@ -18,16 +18,12 @@
     return DEGREE_COLORS[inf.degree] || WHITE;
   }
 
-  // 枠の中の文字。縦書きの列ごとに分ける(右の列が続柄、左の列が名前)
+  // 枠の中の文字(縦書き)。mode: 'term'(続柄)|'name'(名前)。一方がない人物は、もう一方を表示する
   // dc: 枠の左端からの列のずれ、w: 列の幅
   function partsFor(p, inf, mode) {
     const term = (inf && inf.term) || '';
     const name = (p.name || '').trim();
-    mode = mode || 'term';
-    if (mode === 'term') return [{ dc: 0, w: BOX_W, text: term || name }];
-    if (mode === 'name') return [{ dc: 0, w: BOX_W, text: name || term }];
-    if (term && name) return [{ dc: 1, w: 1, text: term }, { dc: 0, w: 1, text: name }];
-    return [{ dc: 0, w: BOX_W, text: term || name }];
+    return [{ dc: 0, w: BOX_W, text: mode === 'name' ? name || term : term || name }];
   }
 
   // 夫婦の線に添える文字
@@ -94,7 +90,7 @@
     return new Set([...reach(null)].filter(id => !shown.has(id)));
   }
 
-  // opts: { label: 'both'|'term'|'name', oldestRight: true|false, side: 'both'|'father'|'mother' }
+  // opts: { label: 'term'|'name', oldestRight: true|false, side: 'both'|'father'|'mother' }
   function layout(data, opts) {
     opts = opts || {};
     // 続柄と世代は、隠す人物も含めた全員から求める
@@ -175,8 +171,8 @@
     // 全体を 1 回配置する。配偶者の家系が重なった場合は { failed: 家系の最上位の人物 } を返す
     // gaps: 夫婦の間に加える間隔(スロット数)、apart: 独立した図にする家系、
     // tight: 配偶者の兄弟姉妹を、夫婦の子孫の右ではなく、重ならない範囲で配偶者の近くに置く
-    // centerTop: 最上位の夫婦を、子の並びの左端と右端の中央に置く
-    function build(gaps, apart, tight, centerTop) {
+    // center: 夫婦を子の並びの左端と右端の中央に置く。false なら、中央の子の真上に置く
+    function build(gaps, apart, tight, center) {
       // 配偶者の枠は夫婦側で配置済みのため、配偶者の家系では幅だけを確保する
       const ghost = new Map(); // id → 確保する幅
       const visiting = new Set();
@@ -217,7 +213,7 @@
         solo(p, own);
         const coupled = own.filter(u => u.partners.length > 1);
         coupled.forEach(u => u.partners.forEach(x => used.add(x)));
-        return { own, singles, right: side(p, coupled.filter((u, i) => i % 2 === 0)), left: side(p, coupled.filter((u, i) => i % 2 === 1)) };
+        return { singles, right: side(p, coupled.filter((u, i) => i % 2 === 0)), left: side(p, coupled.filter((u, i) => i % 2 === 1)) };
       }
 
       // 子の並びの線が横に重なる組を、別の段に分ける。groups は左から順。段 0 がいちばん高い
@@ -239,14 +235,12 @@
       // 親の並びの左端から、子への線までのセル数
       const dropOf = d => (d.type === 'single' ? d.slot * SLOT + 1 : Math.floor((d.a * SLOT + BOX_W + d.b * SLOT) / 2));
 
-      // top: 家系の最上位の人物か、最上位から一人っ子だけでつながる人物
-      function measure(p, top) {
+      function measure(p) {
         if (ghost.has(p)) return { width: ghost.get(p), row: [{ id: p, at: 0, ghost: true }], pi: 0, groups: [], rowOff: 0, kidsOff: 0 };
         if (visiting.has(p)) return { width: 1, row: [{ id: p, at: 0 }], pi: 0, groups: [], rowOff: 0, kidsOff: 0 };
         visiting.add(p);
         // row: 夫婦の並び。at は左端からの位置(スロット数)。line は夫婦の線の高さ(枠の上端からのセル数)
-        const { own, right, left, singles } = rowFor(p);
-        const onlyChild = own.reduce((n, u) => n + u.children.length, 0) === 1;
+        const { right, left, singles } = rowFor(p);
         const row = [];
         let rowW = 0;
         const push = item => { row.push(Object.assign({ at: rowW }, item)); rowW++; };
@@ -260,7 +254,7 @@
         const addGroup = (unions, drop) => groups.push({
           lane: 0,
           unions, drop,
-          kids: unions.flatMap(u => displayOrder(u.children).map(c => ({ id: c, link: links.get(u.id + '|' + c), block: measure(c, top && onlyChild) }))),
+          kids: unions.flatMap(u => displayOrder(u.children).map(c => ({ id: c, link: links.get(u.id + '|' + c), block: measure(c) }))),
         });
         // 左から順に、夫婦の間から下りる線と、1 人の親から下りる線
         row.forEach((r, i) => {
@@ -272,7 +266,7 @@
         });
         visiting.delete(p);
         const kidsW = groups.reduce((s, g) => s + g.kids.reduce((t, k) => t + k.block.width, 0), 0);
-        // 親からの線の真下に、子が奇数人なら中央の子、偶数人なら中央の 2 人の中間が来るようにずらす(半スロット単位)
+        // 親からの線が、子の並びの左端と右端の中央に下りるようにずらす(1 セル単位)
         const kidsWithDrop = groups.filter(g => g.kids.length);
         if (kidsWithDrop.length === 1) {
           const g = kidsWithDrop[0];
@@ -282,9 +276,9 @@
           for (const { block: k } of g.kids) { anchors.push((cum + k.rowOff + k.pi) * SLOT + 1); cum += k.width; }
           const n = anchors.length;
           const target = n % 2 ? anchors[(n - 1) / 2] : (anchors[n / 2 - 1] + anchors[n / 2]) / 2;
-          // 最上位の夫婦は例外として、中央の子の真上ではなく、子の並びの左端と右端の中央に置く
-          // d: 子の並びの左端 - 親の並びの左端(スロット数)。ちょうど中央に置くため、最上位だけは 1 セル単位にする
-          const d = top && centerTop
+          // 両家を並べるために中央に置けない場合は、中央の子(偶数人なら中央の 2 人の中間)に合わせる(半スロット単位)
+          // d: 子の並びの左端 - 親の並びの左端(スロット数)
+          const d = center
             ? Math.round(dropRel - (anchors[0] + anchors[n - 1]) / 2) / SLOT
             : Math.round((dropRel - target) / SLOT * 2) / 2;
           const rowOff = Math.max(0, -d), kidsOff = Math.max(0, d);
@@ -425,7 +419,7 @@
 
       let x = 0; // 次の独立した図の左端
       function placeApart(r) {
-        const block = measure(r, true);
+        const block = measure(r);
         place(block, x, r);
         x = Math.ceil(x + block.width) + 1;
       }
@@ -440,7 +434,7 @@
         const old = snapshot();
         for (const w of widths) {
           ghost.set(q, w);
-          const block = measure(r, true);
+          const block = measure(r);
           const x0 = xq - slotIn(block, q, 0);
           ghost.delete(q);
           if (x0 < 0) continue;
@@ -489,10 +483,10 @@
     }
 
     // 重ならなくなるまで夫婦の間隔を広げる。広げても重なる家系は、独立した図として右に配置する
-    function search(tight, centerTop) {
+    function search(tight, center) {
       const gaps = new Map(), apart = new Set();
       for (;;) {
-        const res = build(gaps, apart, tight, centerTop);
+        const res = build(gaps, apart, tight, center);
         if (res.again) continue;
         if (!res.failed) return Object.assign(res, { apart: apart.size });
         const u = crossByRoot.get(res.failed).union;
@@ -505,8 +499,8 @@
     }
     // 独立した図が最も少ない配置を選ぶ。同じ数なら、先に試したものを使う
     let best = null;
-    for (const [tight, centerTop] of [[false, true], [true, true], [false, false], [true, false]]) {
-      const res = search(tight, centerTop);
+    for (const [tight, center] of [[false, true], [true, true], [false, false], [true, false]]) {
+      const res = search(tight, center);
       if (!best || res.apart < best.apart) best = res;
       if (!best.apart) break;
     }
@@ -534,6 +528,21 @@
       number && '※と番号: 同じ番号の枠は同じ人物',
     ].filter(Boolean);
 
+    // 家名・備考は、枠のすぐ上の行に枠より左右 1 セルずつ広い幅で入れる。縦の線が通る場合は、線で分けた広い方に入れる
+    const captions = [];
+    for (const b of boxes) {
+      const text = (ix.byId.get(b.id).note || '').trim();
+      if (!text) continue;
+      const row = b.row - 1, end = b.col + b.w + 1;
+      let span = null, from = b.col - 1;
+      for (let c = from + 1; c <= end; c++) {
+        if (c < end && !V.has(row + ',' + c)) continue;
+        if (!span || c - from >= span.w) span = { row, col: from, w: c - from, text };
+        from = c;
+      }
+      captions.push(span);
+    }
+
     // 親等の凡例(左上)
     const legend = [];
     for (let i = 0; i < 6; i++) {
@@ -543,7 +552,7 @@
     }
 
     return {
-      boxes: legend.concat(boxes), H, V, D, styleD, styleV, labels, notes,
+      boxes: legend.concat(boxes), H, V, D, styleD, styleV, labels, captions, notes,
       cols: Math.max(maxCol + 2, 10),
       rows: Math.max(maxRow + 2, 12),
       info,

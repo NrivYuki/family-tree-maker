@@ -315,6 +315,35 @@
     return out;
   }
 
+  // 2 人を同じ世代にできる組。再婚相手の子の養子になった元配偶者のように、
+  // 一方がもう一方より下の世代であることが、ほかの親子と夫婦の関係から決まる組は含めない
+  function sameLevel(data) {
+    const boss = new Map();
+    const top = id => { while (boss.has(id)) id = boss.get(id); return id; };
+    const isAbove = (a, b) => { // a の組から子へたどって b に着くか
+      const below = new Map();
+      for (const u of data.unions) for (const p of u.partners) {
+        if (!below.has(top(p))) below.set(top(p), []);
+        below.get(top(p)).push(...u.children.map(top));
+      }
+      const seen = new Set([a]);
+      for (const x of seen) for (const y of below.get(x) || []) { if (y === b) return true; seen.add(y); }
+      return false;
+    };
+    const level = new Set();
+    // 両立しない場合は、婚姻中の組を優先する
+    const couples = data.unions.filter(u => u.partners.length > 1);
+    for (const u of [...couples.filter(x => statusOf(x) === 'marriage'), ...couples.filter(x => statusOf(x) !== 'marriage')]) {
+      const [a, b] = u.partners.map(top);
+      if (a !== b) {
+        if (isAbove(a, b) || isAbove(b, a)) continue;
+        boss.set(b, a);
+      }
+      level.add(u);
+    }
+    return level;
+  }
+
   // 世代(本人を 0、親を -1、子を +1)。本人とつながりのない人物は、別の人物を基準に数える
   // same: 同じ世代にする人物の組 [[id, id]...]
   function generations(data, same) {
@@ -338,13 +367,14 @@
       }
     }
     // 世代の異なる人どうしの婚姻などでも、夫婦は同じ世代、子は親より下の世代にする
+    const level = sameLevel(data);
     const n = data.persons.length;
     for (let pass = 0, changed = true; changed && pass < n * 2 + 4; pass++) {
       changed = false;
       const raise = (id, g) => { if (gen.get(id) < g) { gen.set(id, g); changed = true; } };
       for (const u of data.unions) {
         const g = Math.max(...u.partners.map(p => gen.get(p)));
-        if (pass <= n) u.partners.forEach(p => raise(p, g));
+        if (level.has(u)) u.partners.forEach(p => raise(p, g));
         u.children.forEach(c => raise(c, g + 1));
       }
     }

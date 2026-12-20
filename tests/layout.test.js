@@ -22,6 +22,14 @@ function pedigree(gens) {
 }
 const idsOf = m => m.boxes.filter(b => b.id).map(b => b.id).sort();
 
+// 夫婦の線の中央(親が 1 人なら、その枠の中央)が、子の並びの左端と右端の中央にあるか。セルの途中になる場合の半セルのずれは認める
+function centered(m, couple, children) {
+  const col = id => m.boxes.find(b => b.id === id).col;
+  const cols = children.map(col);
+  const off = (col(couple[0]) + col(couple[couple.length - 1])) / 2 - (Math.min(...cols) + Math.max(...cols)) / 2;
+  assert.ok(Math.abs(off) <= 0.5, `${couple}: ${off} セルずれる`);
+}
+
 const data = sample();
 for (const oldestRight of [true, false]) {
   const name = oldestRight ? '年長者が右' : '年長者が左';
@@ -48,16 +56,8 @@ for (const oldestRight of [true, false]) {
     }
   });
 
-  test(`${name}: 子が奇数人の場合、親からの線は中央の子へまっすぐ下りる`, () => {
-    for (const u of data.unions.filter(x => x.children.length % 2 === 1)) {
-      const kids = u.children.map(c => boxOf.get(c)).sort((a, b) => a.col - b.col);
-      const mid = kids[(kids.length - 1) / 2];
-      const center = mid.col + 1, barRow = mid.row - 2;
-      assert.ok(m.V.has(`${barRow},${center}`) && m.V.has(`${barRow + 1},${center}`), u.id);
-      const hasBar = kids.length > 1;
-      assert.strictEqual(m.H.has(`${barRow},${center}`), hasBar, u.id);
-      assert.strictEqual(m.H.has(`${barRow},${center - 1}`), hasBar, u.id);
-    }
+  test(`${name}: 親からの線は、子の並びの左端と右端の中央に下りる`, () => {
+    for (const u of data.unions.filter(x => x.children.length)) centered(m, u.partners, u.children);
   });
 
   test(`${name}: 夫婦の両方に親がいる場合、両家を左右に並べる`, () => {
@@ -125,22 +125,60 @@ function wideFamily() {
   return d;
 }
 
-test('最上位の夫婦は、子の並びの左端と右端の中央に配置する', () => {
+test('夫婦は、子の並びの左端と右端の中央に配置する', () => {
   const kids = ['k1', 'k2', 'k3', 'k4', 'k5'];
-  const check = (m, couple, children) => {
-    const col = id => m.boxes.find(b => b.id === id).col;
-    const cols = children.map(col);
-    assert.strictEqual((col(couple[0]) + col(couple[1])) / 2, (Math.min(...cols) + Math.max(...cols)) / 2, String(couple));
-  };
   for (const oldestRight of [true, false]) {
     const d = wideFamily();
-    check(L.layout(d, { label: 'term', oldestRight }), ['gf', 'gm'], kids);
+    centered(L.layout(d, { label: 'term', oldestRight }), ['gf', 'gm'], kids);
     // 両家を並べる場合: k4 の配偶者にも父母と兄弟姉妹がいる
     for (const id of ['hf', 'hm', 'h1', 'h2']) d.persons.push({ id, name: '', sex: 'M', birth: '' });
     d.unions.push({ id: 'uh', partners: ['hf', 'hm'], children: ['h1', 'h2', 'h4'] });
     const m = L.layout(d, { label: 'term', oldestRight });
     assert.deepStrictEqual(idsOf(m), d.persons.map(p => p.id).sort());
-    check(m, ['gf', 'gm'], kids);
-    check(m, ['hf', 'hm'], ['h1', 'h2', 'h4']);
+    centered(m, ['gf', 'gm'], kids);
+    centered(m, ['hf', 'hm'], ['h1', 'h2', 'h4']);
+  }
+});
+
+// 祖父母 - 父と叔父 - 子 3 人。wide なら、1 人目の子に子が 4 人いて、3 人の間隔がそろわない
+function threeKids(wide) {
+  const d = { persons: [], unions: [], selfId: 'c1' };
+  const add = ids => { for (const id of ids) d.persons.push({ id, name: '', sex: 'M', birth: '' }); return ids; };
+  d.unions.push({ id: 'top', partners: add(['gf', 'gm']), children: add(['f', 'b']) });
+  d.unions.push({ id: 'u', partners: ['f', ...add(['m'])], children: add(['c1', 'c2', 'c3']) });
+  if (wide) d.unions.push({ id: 'uc', partners: ['c1', ...add(['w'])], children: add(['g1', 'g2', 'g3', 'g4']) });
+  return d;
+}
+
+test('最上位でない夫婦も、子の間隔によらず、子の並びの中央に配置する', () => {
+  for (const oldestRight of [true, false]) {
+    const m = L.layout(threeKids(true), { label: 'term', oldestRight });
+    const col = id => m.boxes.find(b => b.id === id).col;
+    assert.notStrictEqual(col('c2') * 2, col('c1') + col('c3'), '3 人の間隔がそろわない');
+    centered(m, ['f', 'm'], ['c1', 'c2', 'c3']);
+    centered(m, ['gf', 'gm'], ['f', 'b']);
+  }
+});
+
+test('等間隔に並ぶ 3 人の中央の子には、線がまっすぐ下りる', () => {
+  const m = L.layout(threeKids(false), { label: 'term', oldestRight: true });
+  const col = id => m.boxes.find(b => b.id === id).col;
+  assert.strictEqual((col('f') + col('m')) / 2, col('c2'));
+});
+
+test('家名・備考は枠のすぐ上に表示し、人物や続柄には影響しない', () => {
+  const d = threeKids(false);
+  const before = L.layout(d, { label: 'term', oldestRight: true });
+  const note = { gf: '山田家 断絶', gm: '佐藤家 断絶', c2: '本家を継ぐ' };
+  d.persons.forEach(p => { p.note = note[p.id] || ''; });
+  const m = L.layout(d, { label: 'term', oldestRight: true });
+  assert.deepStrictEqual(m.boxes, before.boxes);
+  assert.deepStrictEqual(m.info, before.info);
+  assert.deepStrictEqual(m.captions.map(c => c.text).sort(), Object.values(note).sort());
+  for (const [id, text] of Object.entries(note)) {
+    const b = m.boxes.find(x => x.id === id), c = m.captions.find(x => x.text === text);
+    assert.strictEqual(c.row, b.row - 1);
+    assert.ok(c.col < b.col + b.w && b.col < c.col + c.w, `${text} は枠の真上`);
+    for (let k = c.col + 1; k < c.col + c.w; k++) assert.ok(!m.V.has(`${c.row},${k}`), `${text} に線が重ならない`);
   }
 });

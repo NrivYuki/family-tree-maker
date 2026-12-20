@@ -274,3 +274,10 @@ test('年月日: 西暦と和暦を受け付け、存在しない日付は受け
     assert.strictEqual(K.normalizeDate(text), want, text);
   }
 });
+
+test('夫婦を同じ世代にすると親子の上下と両立しない場合も、世代の間隔が広がらない', () => {
+  // 本人の元妻が、本人の再婚相手の子の養子になった場合
+  const d = family('self:M ex:F w:F wk:M', [['self ex', '', { status: 'divorced' }], ['self w', ''], ['w', 'wk'], ['wk', 'ex', adopt('ex')]]);
+  const gen = K.generations(d);
+  assert.deepStrictEqual(['self', 'w', 'wk', 'ex'].map(id => gen.get(id)), [0, 0, 1, 2]);
+});
